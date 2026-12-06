@@ -179,8 +179,18 @@ end
 ---@param winid number
 function FoldBuffer:syncFoldedLines(winid)
     for lnum, fl in ipairs(self.foldedLines) do
-        if fl and utils.foldClosed(winid, lnum) == -1 then
-            self:openFold(lnum)
+        if fl then
+            local startLnum = utils.foldClosed(winid, lnum)
+            if startLnum == -1 then
+                self:openFold(lnum)
+            elseif startLnum == lnum then
+                local endLnum = utils.foldClosedEnd(winid, lnum)
+                local _, trackedEnd = fl:range()
+                -- An opened parent may still have a closed child on the same line.
+                if endLnum ~= trackedEnd then
+                    self:closeFold(lnum, endLnum)
+                end
+            end
         end
     end
 end

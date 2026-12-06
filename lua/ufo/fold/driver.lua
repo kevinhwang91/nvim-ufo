@@ -19,6 +19,78 @@ local function convertToFoldRanges(ranges, rowPairs)
     return foldRanges
 end
 
+local function prepareFoldRanges(ranges, rowPairs, level)
+    local foldRanges = convertToFoldRanges(ranges, level == 0 and {} or rowPairs)
+    local closedRanges = {}
+    for row, endRow in pairs(rowPairs) do
+        table.insert(closedRanges, {row + 1, endRow + 1})
+    end
+    if level == 0 then
+        -- Build the complete tree before restoring open folds. In particular, a
+        -- closed child can share its start line with an open parent.
+        vim.list_extend(foldRanges, closedRanges)
+        closedRanges = {}
+        table.sort(foldRanges, function(a, b)
+            return a[1] == b[1] and a[2] < b[2] or a[1] > b[1]
+        end)
+        for i = #foldRanges, 2, -1 do
+            local a, b = foldRanges[i - 1], foldRanges[i]
+            if a[1] == b[1] and a[2] == b[2] then
+                table.remove(foldRanges, i)
+            end
+        end
+    end
+    return foldRanges, closedRanges
+end
+
+local function getOpenFoldRanges(foldRanges, rowPairs)
+    local opened, visited = {}, {}
+    for _, r in ipairs(foldRanges) do
+        local lnum = r[1]
+        if not visited[lnum] and fn.foldlevel(lnum) > 0 then
+            visited[lnum] = true
+            local startLine, endLine = fn.foldclosed(lnum), fn.foldclosedend(lnum)
+            local count = 0
+            -- Closing at this line reveals the exact bounds of each open
+            -- ancestor, even when a closed child has the same start line.
+            -- Restore them immediately so other candidates see the same tree.
+            while true do
+                cmd(('%dfoldclose'):format(lnum))
+                local s, e = fn.foldclosed(lnum), fn.foldclosedend(lnum)
+                if s == startLine and e == endLine then
+                    break
+                end
+                opened[s] = opened[s] or {}
+                opened[s][e] = true
+                startLine, endLine = s, e
+                count = count + 1
+            end
+            for _ = 1, count do
+                cmd(('%dfoldopen'):format(lnum))
+            end
+        end
+    end
+    local res = {}
+    -- foldRanges is ordered inner-first for creation; reopen outer-first.
+    for i = #foldRanges, 1, -1 do
+        local r = foldRanges[i]
+        if opened[r[1]] and opened[r[1]][r[2]] and rowPairs[r[1] - 1] ~= r[2] - 1 then
+            table.insert(res, r)
+        end
+    end
+    return res
+end
+
+local function restoreOpenFolds(ranges)
+    for _, r in ipairs(ranges) do
+        -- A newly added closed ancestor must keep its default state, even if
+        -- it now contains a fold that used to be open.
+        if fn.foldclosed(r[1]) == r[1] and fn.foldclosedend(r[1]) == r[2] then
+            cmd(('%dfoldopen'):format(r[1]))
+        end
+    end
+end
+
 ---@type UfoFoldDriverNonFFI|UfoFoldDriverFFI
 local FoldDriver
 
@@ -103,24 +175,19 @@ function FoldDriverFFI:createFolds(winid, ranges, rowPairs)
     utils.winCall(winid, function()
         local wo = vim.wo
         local level = wo.foldlevel
+        local foldRanges, closedRanges = prepareFoldRanges(ranges, rowPairs, level)
+        local view = level == 0 and utils.saveView(0)
+        local openRanges = level == 0 and getOpenFoldRanges(foldRanges, rowPairs)
         self._wffi.clearFolds(winid)
-        local foldRanges = convertToFoldRanges(ranges, rowPairs)
         self._wffi.createFolds(winid, foldRanges)
         wo.foldmethod = 'manual'
         wo.foldenable = true
         wo.foldlevel = level
-        -- When foldlevel=0, explicitly open folds that should stay open.
-        -- This preserves manually opened folds after text changes.
-        if level == 0 and #foldRanges > 0 then
-            for _, r in ipairs(foldRanges) do
-                cmd(('%dfoldopen'):format(r[1]))
-            end
-        end
-        local closedRanges = {}
-        for row, endRow in pairs(rowPairs) do
-            table.insert(closedRanges, {row + 1, endRow + 1})
-        end
         self._wffi.createFolds(winid, closedRanges)
+        if openRanges then
+            restoreOpenFolds(openRanges)
+            utils.restView(0, view)
+        end
     end)
 end
 
@@ -142,27 +209,17 @@ function FoldDriverNonFFI:createFolds(winid, ranges, rowPairs)
     utils.winCall(winid, function()
         local level = vim.wo.foldlevel
         local cmds = {}
-        local foldRanges = convertToFoldRanges(ranges, rowPairs)
+        local foldRanges, closedRanges = prepareFoldRanges(ranges, rowPairs, level)
+        local view = utils.saveView(0)
+        local openRanges = level == 0 and getOpenFoldRanges(foldRanges, rowPairs)
         for _, r in ipairs(foldRanges) do
             table.insert(cmds, ('%d,%d:fold'):format(r[1], r[2]))
         end
-        local view = utils.saveView(0)
         cmd('norm! zE')
         utils.restView(0, view)
         table.insert(cmds, 'setl foldmethod=manual')
         table.insert(cmds, 'setl foldenable')
         table.insert(cmds, 'setl foldlevel=' .. level)
-        -- When foldlevel=0, explicitly open folds that should stay open.
-        -- This preserves manually opened folds after text changes.
-        if level == 0 then
-            for _, r in ipairs(foldRanges) do
-                table.insert(cmds, ('%dfoldopen'):format(r[1]))
-            end
-        end
-        local closedRanges = {}
-        for row, endRow in pairs(rowPairs) do
-            table.insert(closedRanges, {row + 1, endRow + 1})
-        end
         table.sort(closedRanges, function(a, b)
             return a[1] == b[1] and a[2] < b[2] or a[1] > b[1]
         end)
@@ -170,6 +227,10 @@ function FoldDriverNonFFI:createFolds(winid, ranges, rowPairs)
             table.insert(cmds, ('%d,%dfold'):format(r[1], r[2]))
         end
         cmd(table.concat(cmds, '|'))
+        if openRanges then
+            restoreOpenFolds(openRanges)
+            utils.restView(0, view)
+        end
     end)
 end
 

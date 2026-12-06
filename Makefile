@@ -3,6 +3,8 @@ DEPS ?= build
 
 LUA_LS ?= $(DEPS)/lua-language-server
 LINT_LEVEL ?= Information
+NVIM ?= nvim
+PROMISE_ASYNC ?= $(DEPS)/promise-async
 
 all:
 
@@ -15,4 +17,9 @@ lint:
 clean:
 	rm -rf $(DEPS)
 
-.PHONY: all deps clean lint
+test:
+	@mkdir -p $(DEPS)/cache
+	@XDG_CACHE_HOME=$(abspath $(DEPS)/cache) NVIM_LOG_FILE=$(abspath $(DEPS)/nvim.log) PROMISE_ASYNC=$(abspath $(PROMISE_ASYNC)) UFO_TEST_DRIVER=ffi $(NVIM) --headless -u NONE -i NONE -n -c "lua dofile('tests/folds_spec.lua')" -c cquit
+	@XDG_CACHE_HOME=$(abspath $(DEPS)/cache) NVIM_LOG_FILE=$(abspath $(DEPS)/nvim.log) PROMISE_ASYNC=$(abspath $(PROMISE_ASYNC)) UFO_TEST_DRIVER=nonffi $(NVIM) --headless -u NONE -i NONE -n -c "lua dofile('tests/folds_spec.lua')" -c cquit
+
+.PHONY: all deps clean lint test
