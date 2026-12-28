@@ -21,6 +21,7 @@ end
 ---@return table, table
 function M.getHighlightsAndInlayByRange(bufnr, startRange, endRange, namespaces)
     local hlRes, inlayRes = {}, {}
+    local startRow, startCol = startRange[1], startRange[2]
     local endRow, endCol = endRange[1], endRange[2]
     for _, ns in pairs(namespaces) do
         local marks = api.nvim_buf_get_extmarks(bufnr, ns, startRange, endRange, {details = true})
@@ -31,6 +32,14 @@ function M.getHighlightsAndInlayByRange(bufnr, startRange, endRange, namespaces)
             local hlGroup = details.hl_group
             local priority = details.priority or 4096
             local conceal = details.conceal
+            if details.line_hl_group then
+                local line = api.nvim_buf_get_lines(bufnr, sr, sr + 1, false)[1] or ''
+                local left = sr == startRow and startCol or 0
+                local right = sr == endRow and math.min(#line, endCol) or #line
+                if left < right then
+                    table.insert(hlRes, {sr, left, sr, right, details.line_hl_group, priority})
+                end
+            end
             if conceal then
                 hlGroup = hlGroup or 'Normal'
             end
