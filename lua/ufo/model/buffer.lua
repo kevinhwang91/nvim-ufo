@@ -225,6 +225,11 @@ end
 ---@return string[]
 function Buffer:lines(lnum, endLnum)
     local lineCount = self:lineCount()
+    -- A buffer can grow before the on_lines callback is attached.
+    if lnum > lineCount and api.nvim_buf_line_count(self.bufnr) >= lnum then
+        self:reload()
+        lineCount = self:lineCount()
+    end
     assert(lineCount >= lnum, 'index out of bounds')
     local res = {}
     endLnum = endLnum and endLnum or lnum
