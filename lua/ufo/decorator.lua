@@ -60,6 +60,14 @@ end
 
 ---@diagnostic disable-next-line: unused-local
 local function onLine(name, winid, bufnr, row)
+    -- Before 0.10 the fixed-column overlay blanks rightleft folds. Draw it
+    -- per window so RTL splits can use the plain foldtext for the same buffer.
+    if not utils.has10() then
+        local fl = Decorator.winSessions[winid].foldbuffer:foldedLine(row + 1)
+        if fl and fl.virtText and not vim.wo[winid].rightleft then
+            fl:drawVirtText(row)
+        end
+    end
     local rows = collection[winid]
     if rows then
         table.insert(rows, row)

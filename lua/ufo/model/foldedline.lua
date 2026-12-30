@@ -1,4 +1,3 @@
-local utils = require('ufo.utils')
 local api = vim.api
 
 ---@class UfoFoldedLine
@@ -59,16 +58,22 @@ function FoldedLine:updateVirtText(lnum, endLnum, virtText, extIds)
         priority = 10,
         hl_mode = 'combine'
     }
-    if not utils.has10() then
-        opts.virt_text = virtText
-        opts.virt_text_win_col = 0
-    end
     self.id = api.nvim_buf_set_extmark(self.bufnr, self.ns, lnum - 1, 0, opts)
     if extIds then
         self.extHash = hashList(extIds)
     end
     self.virtText = virtText
     self.extIds = extIds
+end
+
+function FoldedLine:drawVirtText(row)
+    api.nvim_buf_set_extmark(self.bufnr, self.ns, row, 0, {
+        ephemeral = true,
+        virt_text = self.virtText,
+        virt_text_win_col = 0,
+        priority = 10,
+        hl_mode = 'combine'
+    })
 end
 
 function FoldedLine:range()
