@@ -196,6 +196,9 @@ function M.captureVirtText(bufnr, text, lnum, syntax, namespaces, concealLevel)
     table.sort(inlayMarks, function(a, b)
         local aCol, bCol, aPriority, bPriority = a[2], b[2], a[4], b[4]
         if aCol == bCol then
+            if aPriority == bPriority then
+                return a[5] > b[5]
+            end
             return aPriority > bPriority
         else
             return aCol > bCol
@@ -206,6 +209,13 @@ function M.captureVirtText(bufnr, text, lnum, syntax, namespaces, concealLevel)
     handleSyntaxSlot(sData, len, bufnr, lnum, syntax, concealLevel > 0)
     local virtText = {}
     local inlayMark = table.remove(inlayMarks)
+    -- marks at column 0 come before the first character, the loop below never sees them
+    while inlayMark and inlayMark[2] == 0 do
+        for _, chunk in ipairs(inlayMark[3]) do
+            table.insert(virtText, chunk)
+        end
+        inlayMark = table.remove(inlayMarks)
+    end
     local shouldInsertChunk = true
     for i = 1, len do
         local e = sData[i] or 'UfoFoldedFg'

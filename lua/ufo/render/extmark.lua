@@ -42,8 +42,8 @@ function M.getHighlightsAndInlayByRange(bufnr, startRange, endRange, namespaces)
                 end
                 table.insert(hlRes, {sr, sc, er, ec, hlGroup, priority, conceal})
             end
-            if virtTextPos == 'inline' then
-                table.insert(inlayRes, {sr, sc, details.virt_text, priority})
+            if details.virt_text_pos == 'inline' and not details.invalid then
+                table.insert(inlayRes, {sr, sc, details.virt_text, priority, #inlayRes})
             end
         end
     end
